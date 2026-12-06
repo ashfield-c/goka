@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
@@ -74,7 +74,6 @@ func (i *memiter) Seek(key []byte) bool {
 
 type memory struct {
 	sync.RWMutex
-	keys      []string
 	storage   map[string][]byte
 	offset    *int64
 	recovered bool
@@ -83,7 +82,6 @@ type memory struct {
 // NewMemory returns a new in-memory storage.
 func NewMemory() Storage {
 	return &memory{
-		keys:      make([]string, 0),
 		storage:   make(map[string][]byte),
 		recovered: false,
 	}
@@ -111,10 +109,6 @@ func (m *memory) Set(key string, value []byte) error {
 	if value == nil {
 		return fmt.Errorf("cannot write nil value")
 	}
-	if _, exists := m.storage[key]; !exists {
-		m.keys = append(m.keys, key)
-		sort.Strings(m.keys)
-	}
 	m.storage[key] = value
 	return nil
 }
@@ -123,12 +117,6 @@ func (m *memory) Delete(key string) error {
 	m.Lock()
 	defer m.Unlock()
 	delete(m.storage, key)
-	for i, k := range m.keys {
-		if k == key {
-			m.keys = append(m.keys[:i], m.keys[i+1:]...)
-			break
-		}
-	}
 	return nil
 }
 
@@ -139,10 +127,9 @@ func (m *memory) Delete(key string) error {
 func (m *memory) Iterator() (Iterator, error) {
 	m.RLock()
 	defer m.RUnlock()
-	keys := make([]string, len(m.keys))
-	copy(keys, m.keys)
 	storage := make(map[string][]byte, len(m.storage))
 	maps.Copy(storage, m.storage)
+	keys := slices.Sorted(maps.Keys(storage))
 	return &memiter{-1, keys, storage}, nil
 }
 
@@ -158,12 +145,13 @@ func (m *memory) IteratorWithRange(start, limit []byte) (Iterator, error) {
 		limit = util.BytesPrefix(start).Limit
 	}
 	storage := make(map[string][]byte)
-	for _, k := range m.keys {
+	for k, v := range m.storage {
 		if bytes.Compare([]byte(k), start) > -1 && bytes.Compare([]byte(k), limit) < 1 {
 			keys = append(keys, k)
-			storage[k] = m.storage[k]
+			storage[k] = v
 		}
 	}
+	slices.Sort(keys)
 
 	return &memiter{-1, keys, storage}, nil
 }
