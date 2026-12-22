@@ -649,11 +649,6 @@ func (pp *PartitionProcessor) VisitValues(ctx context.Context, name string, meta
 		return fmt.Errorf("unconfigured visit callback. Did you initialize the processor with DefineGroup(..., Visit(%s, ...), ...)?", name)
 	}
 
-	it, err := pp.table.Iterator()
-	if err != nil {
-		return fmt.Errorf("error creating storage iterator")
-	}
-
 	var wg sync.WaitGroup
 
 	// drains the input channel until there are no more items.
@@ -692,6 +687,15 @@ func (pp *PartitionProcessor) VisitValues(ctx context.Context, name string, meta
 
 	defer close(visitDone)
 
+	// Only now that the visitor holds the runner group may it open an
+	// iterator: Stop closes the table after that group is done, and a
+	// storage closed under an open iterator (or before one is made, as
+	// LevelDB's is) fails with a nil dereference, not an error. Released
+	// before visitDone closes, as defers run in reverse.
+	it, err := pp.table.Iterator()
+	if err != nil {
+		return fmt.Errorf("error creating storage iterator")
+	}
 	defer it.Release()
 
 	stopping, doneWaitingForStop := pp.stopping()
