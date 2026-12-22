@@ -2,6 +2,7 @@ package goka
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"testing"
 	"time"
@@ -541,6 +542,36 @@ func TestTM_EnsureTopicExists(t *testing.T) {
 		err := tm.EnsureTopicExists(topic, npar, 2, map[string]string{})
 		require.Error(t, err)
 	})
+	// A describe that answers with a topic-level error, such as an
+	// authorization refusal, returns that error under every mismatch
+	// behavior, never a replication factor of 0.
+	for _, behavior := range []TMConfigMismatchBehavior{
+		TMConfigMismatchBehaviorIgnore,
+		TMConfigMismatchBehaviorWarn,
+		TMConfigMismatchBehaviorFail,
+	} {
+		behavior := behavior
+		t.Run(fmt.Sprintf("exists_describe_error_%d", behavior), func(t *testing.T) {
+			tm, bm, ctrl := createTopicManager(t)
+			defer ctrl.Finish()
+			topic := "some-topic"
+			tm.topicManagerConfig.MismatchBehavior = behavior
+
+			cfg := sarama.NewConfig()
+			cfg.Version = sarama.V0_11_0_0
+			bm.client.EXPECT().Config().Return(cfg)
+			bm.client.EXPECT().Topics().Return([]string{topic}, nil)
+			bm.client.EXPECT().RefreshMetadata().Return(nil)
+			bm.client.EXPECT().Partitions(topic).Return([]int32{0}, nil)
+			bm.admin.EXPECT().DescribeConfig(gomock.Any()).Return(nil, nil)
+			bm.admin.EXPECT().DescribeTopics([]string{topic}).Return([]*sarama.TopicMetadata{
+				{Name: topic, Err: sarama.ErrTopicAuthorizationFailed},
+			}, nil)
+
+			err := tm.EnsureTopicExists(topic, 1, 3, map[string]string{})
+			require.ErrorIs(t, err, sarama.ErrTopicAuthorizationFailed)
+		})
+	}
 	t.Run("exists_same", func(t *testing.T) {
 		tm, bm, ctrl := createTopicManager(t)
 		defer ctrl.Finish()

@@ -299,6 +299,12 @@ func (m *topicManager) getTopicMinReplicas(topic string) (int, error) {
 	}
 
 	topicMeta := topicsMeta[0]
+	// A topic the client may not describe, or that a broker does not know
+	// yet, comes back with Err set and no partitions. Counting its replicas
+	// would report 0 and hide the broker's answer.
+	if topicMeta.Err != sarama.ErrNoError {
+		return 0, fmt.Errorf("Error describing topic %s: %w", topic, topicMeta.Err)
+	}
 	var replicasMin int
 	for _, part := range topicMeta.Partitions {
 		if replicasMin == 0 || len(part.Replicas) < replicasMin {
