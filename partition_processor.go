@@ -72,8 +72,9 @@ type PartitionProcessor struct {
 	visitInput     chan *visit
 	visitCallbacks map[string]ProcessCallback
 
-	// visitMu serializes a visitor joining runnerGroup against Stop waiting
-	// on it. visitsClosed is set (under the lock) once Stop has committed to
+	// visitMu serializes a visitor joining runnerGroup against Start setting
+	// it, before which there is none to join, and against Stop waiting on
+	// it. visitsClosed is set (under the lock) once Stop has committed to
 	// waiting, after which no visitor may join.
 	visitMu      sync.Mutex
 	visitsClosed bool
@@ -209,8 +210,10 @@ func (pp *PartitionProcessor) Start(setupCtx, ctx context.Context) error {
 	// runner context
 	ctx, pp.cancelRunnerGroup = context.WithCancel(ctx)
 
-	var runnerCtx context.Context
-	pp.runnerGroup, runnerCtx = multierr.NewErrGroup(ctx)
+	runnerGroup, runnerCtx := multierr.NewErrGroup(ctx)
+	pp.visitMu.Lock()
+	pp.runnerGroup = runnerGroup
+	pp.visitMu.Unlock()
 
 	setupErrg, setupCtx := multierr.NewErrGroup(setupCtx)
 
@@ -674,8 +677,10 @@ func (pp *PartitionProcessor) VisitValues(ctx context.Context, name string, meta
 	// while the visitor is running. If Stop is already waiting for that group,
 	// abort instead of joining it: joining now would both race Wait and leave
 	// this visitor sending on a visitInput that Stop is about to close.
+	// There is no group to join before Start has made it, as when a rebalance
+	// has added this partition and not started it yet, so abort then too.
 	pp.visitMu.Lock()
-	if pp.visitsClosed {
+	if pp.visitsClosed || pp.runnerGroup == nil {
 		pp.visitMu.Unlock()
 		return ErrVisitAborted
 	}
