@@ -10,6 +10,7 @@ import (
 	"github.com/abligh/goka"
 	"github.com/abligh/goka/codec"
 	"github.com/abligh/goka/multierr"
+	"github.com/abligh/goka/storage"
 	"github.com/stretchr/testify/require"
 )
 
@@ -75,6 +76,7 @@ func TestProcessorShutdown_KafkaDisconnect(t *testing.T) {
 		goka.WithConsumerGroupBuilder(goka.ConsumerGroupBuilderWithConfig(cfg)),
 		goka.WithProducerBuilder(goka.ProducerBuilderWithConfig(cfg)),
 		goka.WithConsumerSaramaBuilder(goka.SaramaConsumerBuilderWithConfig(cfg)),
+		goka.WithStorageBuilder(storage.DefaultBuilder(t.TempDir())),
 	)
 	require.NoError(t, err)
 
